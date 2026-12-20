@@ -239,7 +239,7 @@ class _QuarkLoginPageState extends State<QuarkLoginPage> {
         () => widget.services.login.submit(_platform, (_) async {
           final credential = await _login.sms(challenge, code);
           RequestScope.checkpoint();
-          return (widget.services.cloud.connector(_platform) as QuarkConnector)
+          return (widget.services.cloud.dartConnector(_platform) as QuarkConnector)
               .authenticate(credential);
         }, accountId: widget.accountId),
       );

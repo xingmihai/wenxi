@@ -26,7 +26,7 @@ class _WebDavLoginPageState extends State<WebDavLoginPage> {
       _completed = false;
   String _error = '';
   WebDavConnector get connector =>
-      widget.services.cloud.connector(CloudPlatform.webdav) as WebDavConnector;
+      widget.services.cloud.dartConnector(CloudPlatform.webdav) as WebDavConnector;
 
   @override
   void initState() {

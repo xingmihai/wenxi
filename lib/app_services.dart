@@ -84,6 +84,9 @@ import 'data/providers/pan115.dart';
 import 'data/sources/service.dart';
 import 'data/resource_search.dart';
 import 'data/resource_search_api.dart';
+import 'data/rust_resource_search_api.dart';
+import 'domain/backend_endpoints.dart';
+import 'platform/rust_core.dart';
 
 class AppServices extends ChangeNotifier {
   AppServices({
@@ -151,12 +154,14 @@ class AppServices extends ChangeNotifier {
         resourceSearch ??
         ResourceSearch(
           store: store,
-          api: HttpResourceSearchApi(
-            cleanups.http,
-            store: store,
-            localSearch: platformFeatures,
-            browserEnvironment: webEnvironment,
-          ),
+          api: RustCore.available
+              ? const RustResourceSearchApi()
+              : HttpResourceSearchApi(
+                  cleanups.http,
+                  store: store,
+                  localSearch: platformFeatures,
+                  browserEnvironment: webEnvironment,
+                ),
           linkChecks: ResourceLinkChecks(
             LocalResourceLinkCheckApi(clock: clock),
             clock: clock,
@@ -210,58 +215,58 @@ class AppServices extends ChangeNotifier {
     );
     login = AccountLoginService(
       vault,
-      (p, c) => cloud.connector(p).account(c),
+      (p, c) => cloud.dartConnector(p).account(c),
       checkAccess: control.checkCloud,
       webAuthenticators: {
         CloudPlatform.github:
-            (cloud.connector(CloudPlatform.github) as GitHubConnector)
+            (cloud.dartConnector(CloudPlatform.github) as GitHubConnector)
                 .authenticate,
         CloudPlatform.baidu:
-            (cloud.connector(CloudPlatform.baidu) as BaiduConnector)
+            (cloud.dartConnector(CloudPlatform.baidu) as BaiduConnector)
                 .authenticate,
         CloudPlatform.ctfile:
-            (cloud.connector(CloudPlatform.ctfile) as CtfileConnector)
+            (cloud.dartConnector(CloudPlatform.ctfile) as CtfileConnector)
                 .authenticate,
         CloudPlatform.pikpak:
-            (cloud.connector(CloudPlatform.pikpak) as PikPakConnector)
+            (cloud.dartConnector(CloudPlatform.pikpak) as PikPakConnector)
                 .authenticate,
         CloudPlatform.feijipan:
-            (cloud.connector(CloudPlatform.feijipan) as FeijipanConnector)
+            (cloud.dartConnector(CloudPlatform.feijipan) as FeijipanConnector)
                 .authenticate,
         CloudPlatform.lanzou:
-            (cloud.connector(CloudPlatform.lanzou) as LanzouConnector)
+            (cloud.dartConnector(CloudPlatform.lanzou) as LanzouConnector)
                 .authenticate,
         CloudPlatform.pan115:
-            (cloud.connector(CloudPlatform.pan115) as Pan115Connector)
+            (cloud.dartConnector(CloudPlatform.pan115) as Pan115Connector)
                 .authenticate,
         CloudPlatform.xunlei:
-            (cloud.connector(CloudPlatform.xunlei) as XunleiConnector)
+            (cloud.dartConnector(CloudPlatform.xunlei) as XunleiConnector)
                 .authenticate,
         CloudPlatform.ilanzou:
-            (cloud.connector(CloudPlatform.ilanzou) as ILanzouConnector)
+            (cloud.dartConnector(CloudPlatform.ilanzou) as ILanzouConnector)
                 .authenticate,
         CloudPlatform.weiyun:
-            (cloud.connector(CloudPlatform.weiyun) as WeiyunConnector)
+            (cloud.dartConnector(CloudPlatform.weiyun) as WeiyunConnector)
                 .authenticate,
         CloudPlatform.wopan:
-            (cloud.connector(CloudPlatform.wopan) as WopanConnector)
+            (cloud.dartConnector(CloudPlatform.wopan) as WopanConnector)
                 .authenticate,
         CloudPlatform.guangya:
-            (cloud.connector(CloudPlatform.guangya) as GuangyaConnector)
+            (cloud.dartConnector(CloudPlatform.guangya) as GuangyaConnector)
                 .authenticate,
         CloudPlatform.aliyun:
-            (cloud.connector(CloudPlatform.aliyun) as AliyunConnector)
+            (cloud.dartConnector(CloudPlatform.aliyun) as AliyunConnector)
                 .authenticate,
         CloudPlatform.pan123:
-            (cloud.connector(CloudPlatform.pan123) as Pan123Connector)
+            (cloud.dartConnector(CloudPlatform.pan123) as Pan123Connector)
                 .authenticate,
         CloudPlatform.quark:
-            (cloud.connector(CloudPlatform.quark) as QuarkConnector)
+            (cloud.dartConnector(CloudPlatform.quark) as QuarkConnector)
                 .authenticate,
         CloudPlatform.uc:
-            (cloud.connector(CloudPlatform.uc) as UcConnector).authenticate,
+            (cloud.dartConnector(CloudPlatform.uc) as UcConnector).authenticate,
         CloudPlatform.tianyi:
-            (cloud.connector(CloudPlatform.tianyi) as TianyiConnector)
+            (cloud.dartConnector(CloudPlatform.tianyi) as TianyiConnector)
                 .authenticate,
       },
       browserUa: cloud.browserUa,
@@ -629,7 +634,12 @@ class AppServices extends ChangeNotifier {
       data = Directory(paths.str('data'));
       cache = Directory(paths.str('cache'));
       destination = cache;
-      transport = AndroidGopeedTransport();
+      transport = RustCore.available
+          ? HybridGopeedTransport(
+              rust: RustGopeedTransport(),
+              legacy: AndroidGopeedTransport(),
+            )
+          : AndroidGopeedTransport();
     } else if (Platform.isIOS) {
       data = Directory(
         p.join((await getApplicationSupportDirectory()).path, 'AsterLink'),
@@ -681,6 +691,11 @@ class AppServices extends ChangeNotifier {
       DiagnosticLog.event('app.state_read_start');
       final store = await StateStore.open(data);
       await restoreAppleStorage(store);
+      RustCore.configure(
+        downloadDir: p.join(cache.path, 'rust-downloads'),
+        searchEndpoint: HttpResourceSearchApi.buildUrl,
+        searchClientId: store.data.str('resourceClientId'),
+      );
       DiagnosticLog.event(
         'app.state_read',
         fields: {
@@ -870,7 +885,7 @@ class AppServices extends ChangeNotifier {
   }
 
   void _changed() {
-    final dav = cloud.connector(CloudPlatform.webdav);
+    final dav = cloud.dartConnector(CloudPlatform.webdav);
     if (dav is WebDavConnector) {
       dav.retainSessions([
         for (final profile in vault.profiles(CloudPlatform.webdav))
@@ -922,7 +937,7 @@ class AppServices extends ChangeNotifier {
       final account = await vault.withAccount(
         platform,
         owner,
-        () => cloud.connector(platform).account(credential!),
+        () => cloud.dartConnector(platform).account(credential!),
       );
       if (vault.activeAccountId(platform) == owner &&
           vault.credential(platform)?.updatedAt == credential!.updatedAt) {
@@ -990,7 +1005,7 @@ class AppServices extends ChangeNotifier {
   Future<void> switchCloudAccount(CloudPlatform platform, String id) async {
     login.invalidate(platform);
     if (platform == CloudPlatform.uc) {
-      (cloud.connector(platform) as UcConnector).tv.cancelAuthorization();
+      (cloud.dartConnector(platform) as UcConnector).tv.cancelAuthorization();
     }
     await vault.activate(platform, id);
   }
@@ -998,7 +1013,7 @@ class AppServices extends ChangeNotifier {
   Future<void> removeCloudAccount(CloudPlatform platform, String id) async {
     login.invalidate(platform);
     if (platform == CloudPlatform.uc) {
-      (cloud.connector(platform) as UcConnector).tv.cancelAuthorization();
+      (cloud.dartConnector(platform) as UcConnector).tv.cancelAuthorization();
     }
     await vault.removeAccount(platform, id);
   }
@@ -1012,7 +1027,7 @@ class AppServices extends ChangeNotifier {
       } else if (_enabledClouds.remove(platform)) {
         login.invalidate(platform);
         if (platform == CloudPlatform.uc) {
-          final connector = cloud.connector(platform);
+          final connector = cloud.dartConnector(platform);
           if (connector is UcConnector) connector.tv.cancelAuthorization();
         }
       }
@@ -1229,7 +1244,7 @@ class AppServices extends ChangeNotifier {
     await lan.close();
     await uploads.close();
     await downloads.close();
-    final dav = cloud.connector(CloudPlatform.webdav);
+    final dav = cloud.dartConnector(CloudPlatform.webdav);
     if (dav is WebDavConnector) await dav.close();
     cleanups.progress.close();
     _closed = true;

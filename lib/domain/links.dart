@@ -5,6 +5,7 @@ import 'aliyun_share.dart';
 import 'link_obfuscation.dart';
 import 'ed2k.dart';
 import 'c139_passcode.dart';
+import '../platform/rust_core.dart';
 
 class LinkParser {
   static const _tail = r'''[^\s<>"'，。；！、【】《》「」“”‘’\u3000\u200b]+''';
@@ -62,6 +63,13 @@ class LinkParser {
   );
 
   static String normalize(String input) {
+    if (RustCore.available) {
+      try {
+        return RustCore.callSync('links.normalize', {'url': input}).toString();
+      } catch (_) {
+        // Fall back to the Dart implementation when the core is unavailable.
+      }
+    }
     var value = LinkObfuscation.cleanUrl(input.trim());
     // Markdown can escape the scheme colon; preserve all other URL bytes.
     value = value.replaceFirstMapped(
@@ -89,6 +97,15 @@ class LinkParser {
   }
 
   static List<ParsedLink> parse(String text) {
+    if (RustCore.available) {
+      try {
+        return objects(
+          RustCore.callSync('links.parse', {'text': text}),
+        ).map(ParsedLink.fromJson).toList();
+      } catch (_) {
+        // Fall back to the Dart parser.
+      }
+    }
     final links = _parse(LinkObfuscation.cleanText(text), text);
     final command = C139Passcode.parse(text);
     if (links.isEmpty && command != null) return [command.toLink(text)];

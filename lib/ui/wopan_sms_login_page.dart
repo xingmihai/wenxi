@@ -171,7 +171,7 @@ class _WopanSmsLoginPageState extends State<WopanSmsLoginPage> {
           ).sms(challenge, _code.text);
           RequestScope.checkpoint();
           _setStatus('正在读取联通账号…');
-          return (services.cloud.connector(CloudPlatform.wopan)
+          return (services.cloud.dartConnector(CloudPlatform.wopan)
                   as WopanConnector)
               .authenticate(candidate);
         },

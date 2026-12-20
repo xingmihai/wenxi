@@ -61,7 +61,7 @@ Future<void> authorizeUcDownload(
         owner.updatedAt == revision,
     '原下载账号已退出或重新登录，请从网盘文件列表重新添加任务',
   );
-  final tv = (services.cloud.connector(CloudPlatform.uc) as UcConnector).tv;
+  final tv = (services.cloud.dartConnector(CloudPlatform.uc) as UcConnector).tv;
   var ready = false;
   if (UcTvService.authorized(owner)) {
     try {
@@ -121,7 +121,7 @@ class UcTvAuthorizationPage extends StatefulWidget {
 class _UcTvAuthorizationPageState extends State<UcTvAuthorizationPage>
     with WidgetsBindingObserver {
   late final tv =
-      (widget.services.cloud.connector(CloudPlatform.uc) as UcConnector).tv;
+      (widget.services.cloud.dartConnector(CloudPlatform.uc) as UcConnector).tv;
   late final String? _accountId =
       widget.accountId ??
       widget.services.vault.activeAccountId(CloudPlatform.uc);

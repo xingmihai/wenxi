@@ -193,7 +193,7 @@ class _GuangyaSmsLoginPageState extends State<GuangyaSmsLoginPage> {
               );
           RequestScope.checkpoint();
           _setStatus('正在读取光鸭账号…');
-          return (services.cloud.connector(CloudPlatform.guangya)
+          return (services.cloud.dartConnector(CloudPlatform.guangya)
                   as GuangyaConnector)
               .authenticate(candidate);
         },

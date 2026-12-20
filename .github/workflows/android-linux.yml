@@ -20,6 +20,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/checkout@v4
+        with:
+          repository: xingmihai/wenxi-rs
+          path: rust-core
+          ref: main
+
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.7'
@@ -29,6 +35,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-core
 
       - uses: subosito/flutter-action@v2
         with:
@@ -53,6 +67,20 @@ jobs:
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$SDK/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Build Rust core library
+        run: |
+          TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          export CC_aarch64_linux_android="$TOOLCHAIN/bin/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$TOOLCHAIN/bin/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$TOOLCHAIN/bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/bin/aarch64-linux-android24-clang"
+          cd rust-core
+          cargo build --release --target aarch64-linux-android -p wenxi-ffi
+          mkdir -p ../android/app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/libwenxi_ffi.so \
+            ../android/app/src/main/jniLibs/arm64-v8a/libwenxi_ffi.so
+          ls -lh ../android/app/src/main/jniLibs/arm64-v8a/libwenxi_ffi.so
 
       - name: Build gopeed AAR
         env:

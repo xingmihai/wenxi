@@ -2109,7 +2109,7 @@ class _ManualLoginPageState extends State<ManualLoginPage> {
             primary.text.trim().isNotEmpty && secondaryInput.text.isNotEmpty,
             '请输入账号和密码',
           );
-          return (services.cloud.connector(p) as Pan123Connector).password(
+          return (services.cloud.dartConnector(p) as Pan123Connector).password(
             primary.text.trim(),
             secondaryInput.text,
           );
@@ -2127,7 +2127,7 @@ class _ManualLoginPageState extends State<ManualLoginPage> {
             'clientSecret': clientSecret.text.trim(),
             'clientVersion': XunleiProtocol.version,
           });
-          return (services.cloud.connector(p) as XunleiConnector).authenticate(
+          return (services.cloud.dartConnector(p) as XunleiConnector).authenticate(
             c,
           );
         }, accountId: widget.accountId);

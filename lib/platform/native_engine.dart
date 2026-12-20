@@ -7,6 +7,7 @@ import '../core/json.dart';
 import '../data/state_store.dart';
 import 'apple_storage.dart';
 import 'storage_path.dart';
+import 'rust_core.dart';
 
 const nativeChannel = MethodChannel('com.asterlink.app/native');
 
@@ -43,6 +44,114 @@ class AndroidGopeedTransport extends NativeTransport {
   @override
   Future<void> dispose() async {
     if (_connected || _parserUsed) await call('close');
+  }
+}
+
+/// Download engine backed by the Rust rewrite (`wenxi-transfer`).
+///
+/// The Dart queue/progress logic stays in charge; `begin`/`snapshot`/`pause`/
+/// `remove`/`httpProbe*` are dispatched to the Rust core.
+class RustGopeedTransport implements NativeTransport {
+  bool _connected = false;
+  @override
+  bool get connected => _connected;
+
+  @override
+  Future<Object?> call(String method, [Json args = const {}]) async {
+    switch (method) {
+      case 'open':
+        final value = await RustCore.call('download.open', args);
+        _connected = true;
+        return value;
+      case 'close':
+        _connected = false;
+        return null;
+      case 'version':
+        return RustCore.call('download.version', args);
+      case 'begin':
+        return RustCore.call('download.begin', args);
+      case 'snapshot':
+        return RustCore.call('download.snapshot', args);
+      case 'pause':
+        return RustCore.call('download.pause', args);
+      case 'remove':
+        return RustCore.call('download.remove', args);
+      case 'httpProbeStart':
+        return RustCore.call('httpProbeStart', args);
+      case 'httpProbeStatus':
+        return RustCore.call('httpProbeStatus', args);
+      case 'httpProbeStop':
+        return RustCore.call('httpProbeStop', args);
+      default:
+        throw AppException('Rust 下载内核不支持该操作：$method');
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    _connected = false;
+  }
+}
+
+/// Android: HTTP/HLS downloads go to the Rust core; BT torrents and ED2K
+/// links still use the bundled legacy Go engine until they are ported.
+class HybridGopeedTransport implements NativeTransport {
+  HybridGopeedTransport({required this.rust, required this.legacy});
+  final NativeTransport rust;
+  final NativeTransport legacy;
+  final Set<String> _legacyIds = {};
+  bool _rustOpened = false;
+  bool _legacyOpened = false;
+
+  @override
+  bool get connected => _rustOpened || _legacyOpened;
+
+  @override
+  Future<Object?> call(String method, [Json args = const {}]) async {
+    if (method == 'open') {
+      final result = await rust.call(method, args);
+      _rustOpened = true;
+      try {
+        await legacy.call(method, args);
+        _legacyOpened = true;
+      } catch (_) {
+        _legacyOpened = false;
+      }
+      return result;
+    }
+    if (method == 'close') {
+      _rustOpened = false;
+      _legacyOpened = false;
+      _legacyIds.clear();
+      await rust.call(method, args);
+      try {
+        await legacy.call(method, args);
+      } catch (_) {}
+      return null;
+    }
+    if (method == 'version') return rust.call(method, args);
+    final id = args.str('id');
+    if (method == 'begin') {
+      final url = args.str('url').toLowerCase();
+      final isLegacy =
+          args.str('torrentData').isNotEmpty || url.startsWith('ed2k://');
+      if (isLegacy) {
+        _legacyIds.add(id);
+        return legacy.call(method, args);
+      }
+      _legacyIds.remove(id);
+      return rust.call(method, args);
+    }
+    if (_legacyIds.contains(id) || method.startsWith('torrent')) {
+      return legacy.call(method, args);
+    }
+    return rust.call(method, args);
+  }
+
+  @override
+  Future<void> dispose() async {
+    await rust.dispose();
+    await legacy.dispose();
   }
 }
 

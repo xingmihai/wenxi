@@ -49,6 +49,8 @@ import 'providers/xunlei.dart';
 import 'providers/xunlei_protocol.dart';
 import 'providers/xunlei_login.dart';
 import 'cloud_command_resolver.dart';
+import 'rust_cloud_connector.dart';
+import '../platform/rust_core.dart';
 
 class _CloudWriteTarget {
   final gate = UploadWorkLimiter(1, reentrant: true);
@@ -85,7 +87,7 @@ class CloudRepository {
       passwords: publicPasswords,
       hub: parserHub,
     );
-    connectors = {
+    dartConnectors = {
       CloudPlatform.webdav: WebDavConnector(),
       CloudPlatform.github: GitHubConnector(
         http,
@@ -170,10 +172,19 @@ class CloudRepository {
         stageCleanup: _stageCleanup,
       ),
     };
+    connectors = RustCore.available
+        ? {
+            for (final entry in dartConnectors.entries)
+              entry.key: RustCloudConnector(
+                entry.key,
+                capabilities: entry.value,
+              ),
+          }
+        : dartConnectors;
     xunleiLogin = XunleiLoginService(browser(CloudPlatform.xunlei), devices);
     tianyiLogin = TianyiLoginService(
       browser(CloudPlatform.tianyi),
-      connectors[CloudPlatform.tianyi] as TianyiConnector,
+      dartConnectors[CloudPlatform.tianyi] as TianyiConnector,
     );
     cleanups.executeAction = (action) async {
       final platform = CloudPlatform.fromKey(action.str('platform'));
@@ -249,7 +260,7 @@ class CloudRepository {
         if (platform == CloudPlatform.xunlei) {
           // Renew credentials at cleanup time; a download may outlive its tokens.
           await deleteOrAcceptMissing(
-            () => (connector(platform) as XunleiConnector)
+            () => (dartConnector(platform) as XunleiConnector)
                 .deleteTemporaryFolder(id, credential(platform)),
           );
           return;
@@ -257,7 +268,7 @@ class CloudRepository {
         if (platform == CloudPlatform.pikpak) {
           await deleteOrAcceptMissing(
             () =>
-                (connector(platform) as PikPakConnector).deleteTemporaryFolder(
+                (dartConnector(platform) as PikPakConnector).deleteTemporaryFolder(
                   id,
                   action.str('name'),
                   credential(platform),
@@ -268,7 +279,7 @@ class CloudRepository {
         if (platform == CloudPlatform.aliyun) {
           await deleteOrAcceptMissing(
             () =>
-                (connector(platform) as AliyunConnector).deleteTemporaryFolder(
+                (dartConnector(platform) as AliyunConnector).deleteTemporaryFolder(
                   session,
                   id,
                   action.str('name'),
@@ -280,7 +291,7 @@ class CloudRepository {
         if (platform == CloudPlatform.guangya) {
           await deleteOrAcceptMissing(
             () =>
-                (connector(platform) as GuangyaConnector).deleteTemporaryFolder(
+                (dartConnector(platform) as GuangyaConnector).deleteTemporaryFolder(
                   session,
                   id,
                   action.str('name'),
@@ -398,9 +409,11 @@ class CloudRepository {
   }
 
   late final Map<CloudPlatform, CloudConnector> connectors;
+  late final Map<CloudPlatform, CloudConnector> dartConnectors;
   late final XunleiLoginService xunleiLogin;
   late final TianyiLoginService tianyiLogin;
   CloudConnector connector(CloudPlatform p) => connectors[p]!;
+  CloudConnector dartConnector(CloudPlatform p) => dartConnectors[p]!;
   Credential credential(CloudPlatform p) =>
       vault.credential(p) ?? (throw AccountLoginRequired('请先登录${p.label}'));
 
@@ -531,6 +544,7 @@ class CloudRepository {
         ensureAvailable(p);
         final account = vault.credential(p);
         final provider = connector(p);
+        final dartProvider = dartConnector(p);
         final result = await OperationProgress.step(
           OperationStage.verifyShare,
           () => p != CloudPlatform.baidu && parserSiteId != null
@@ -539,23 +553,27 @@ class CloudRepository {
                   parserSiteId: parserSiteId,
                   passwordGrant: parserPasswordGrant,
                 )
-              : provider is BaiduConnector
-              ? provider.openShare(
+              : dartProvider is BaiduConnector &&
+                    (baiduRoute != BaiduShareRoute.account ||
+                        parserSiteId != null ||
+                        parserPasswordGrant != null)
+              ? dartProvider.openShare(
                   link,
                   account,
                   route: baiduRoute,
                   parserSiteId: parserSiteId,
                   parserPasswordGrant: parserPasswordGrant,
                 )
-              : provider is CtfileConnector
-              ? provider.openShare(
+              : dartProvider is CtfileConnector &&
+                    (ctfileProof != null || ctfileAccessPass != null)
+              ? dartProvider.openShare(
                   link,
                   account,
                   proof: ctfileProof,
                   accessPass: ctfileAccessPass,
                 )
-              : provider is LanzouConnector
-              ? provider.openShare(link, account, incremental: true)
+              : dartProvider is LanzouConnector
+              ? dartProvider.openShare(link, account, incremental: true)
               : provider.openShare(link, account),
         );
         ensureAvailable(p);
@@ -581,7 +599,7 @@ class CloudRepository {
 
   Future<void> ensureParserPassword(BrowseSession session) async {
     if (!PublicShareRoute.uses(session)) return;
-    final provider = connector(session.platform);
+    final provider = dartConnector(session.platform);
     if (session.platform == CloudPlatform.baidu) {
       if (provider is BaiduConnector) {
         await provider.ensurePublicPassword(session);
@@ -1001,9 +1019,10 @@ class CloudRepository {
       () => runZoned(() async {
         try {
           final provider = connector(session.platform);
-          require(!ucPlayable || provider is UcConnector, '可播放版本下载仅支持 UC 网盘');
+          final dartProvider = dartConnector(session.platform);
+          require(!ucPlayable || dartProvider is UcConnector, '可播放版本下载仅支持 UC 网盘');
           final result = await (ucPlayable
-              ? (provider as UcConnector).downloadPlayable(
+              ? (dartProvider as UcConnector).downloadPlayable(
                   session,
                   file,
                   c,
@@ -1052,7 +1071,7 @@ class CloudRepository {
             source: {
               ...DownloadOrigin(session, file, revision).toJson(),
               if (ucPlayable) 'ucVideo': result.source!['ucVideo'],
-              if (provider is BaiduConnector &&
+              if (dartProvider is BaiduConnector &&
                   result.source?['baiduTransfer'] != null)
                 'baiduTransfer': result.source!['baiduTransfer'],
             },
@@ -1162,7 +1181,7 @@ class CloudRepository {
         origin.session,
         origin.accountRevision,
         () async {
-          final provider = connector(origin.session.platform);
+          final provider = dartConnector(origin.session.platform);
           if (provider is BaiduConnector &&
               origin.session.mode == BrowseMode.share &&
               !BaiduShareRoute.usesPublicParser(origin.session) &&

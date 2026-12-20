@@ -243,7 +243,7 @@ class _BackupPageState extends State<BackupPage> {
 
   Future<bool> _ensureWebDavLogin(CloudPlatform platform, String? id) async {
     if (platform != CloudPlatform.webdav) return true;
-    final connector = services.cloud.connector(platform) as WebDavConnector;
+    final connector = services.cloud.dartConnector(platform) as WebDavConnector;
     final credential = services.vault.credentialFor(platform, id);
     require(credential != null, 'WebDAV 账号已移除，请重新选择备份目录');
     if (connector.hasPassword(credential!)) return true;
@@ -284,7 +284,7 @@ class _BackupPageState extends State<BackupPage> {
     final session = await services.cloud.reopenSpace(previous);
     if (session.platform == CloudPlatform.webdav) {
       final connector =
-          services.cloud.connector(session.platform) as WebDavConnector;
+          services.cloud.dartConnector(session.platform) as WebDavConnector;
       final credential = services.cloud.sessionCredential(session)!;
       require(
         previous.meta('webdavRoot').isEmpty ||

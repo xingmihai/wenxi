@@ -142,15 +142,15 @@ class _NativePasswordLoginPageState extends State<NativePasswordLoginPage> {
       }
       await services.login.submit(platform, (_) async {
         if (platform == CloudPlatform.pikpak) {
-          return (services.cloud.connector(platform) as PikPakConnector)
+          return (services.cloud.dartConnector(platform) as PikPakConnector)
               .password(username, password);
         }
         if (platform == CloudPlatform.feijipan) {
-          return (services.cloud.connector(platform) as FeijipanConnector)
+          return (services.cloud.dartConnector(platform) as FeijipanConnector)
               .password(username, password);
         }
         if (platform == CloudPlatform.ctfile) {
-          return (services.cloud.connector(platform) as CtfileConnector)
+          return (services.cloud.dartConnector(platform) as CtfileConnector)
               .password(
                 username,
                 password,
@@ -168,19 +168,19 @@ class _NativePasswordLoginPageState extends State<NativePasswordLoginPage> {
               );
         }
         if (platform == CloudPlatform.pan123) {
-          return (services.cloud.connector(platform) as Pan123Connector)
+          return (services.cloud.dartConnector(platform) as Pan123Connector)
               .password(username, password);
         }
         if (platform == CloudPlatform.lanzou) {
-          return (services.cloud.connector(platform) as LanzouConnector)
+          return (services.cloud.dartConnector(platform) as LanzouConnector)
               .password(username, password);
         }
         if (platform == CloudPlatform.ilanzou) {
-          return (services.cloud.connector(platform) as ILanzouConnector)
+          return (services.cloud.dartConnector(platform) as ILanzouConnector)
               .password(username, password);
         }
         if (platform == CloudPlatform.guangya) {
-          return (services.cloud.connector(platform) as GuangyaConnector)
+          return (services.cloud.dartConnector(platform) as GuangyaConnector)
               .password(
                 username,
                 password,
