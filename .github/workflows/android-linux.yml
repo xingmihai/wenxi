@@ -1,0 +1,97 @@
+name: Android APK (Linux)
+
+on:
+  push:
+    branches: [ci/android-linux]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Build Android release APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.7'
+          cache: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.4'
+          channel: stable
+          cache: true
+
+      - name: Use pub.dev with the existing lockfile hashes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('pubspec.lock')
+          p.write_text(p.read_text().replace('https://pub.flutter-io.cn', 'https://pub.dev'))
+          PY
+
+      - name: Install Android SDK components
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDKMGR="$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SDKMGR" --licenses >/dev/null || true
+          "$SDKMGR" --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Build gopeed AAR
+        env:
+          GOTOOLCHAIN: go1.24.7
+          GOFLAGS: -mod=mod
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20250911085028-6912353760cf
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20250911085028-6912353760cf
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          mkdir -p android/app/libs
+          cd native/gopeed
+          gomobile bind -tags nosqlite -trimpath \
+            -ldflags '-w -s -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384 -X github.com/GopeedLab/gopeed/pkg/base.Version=1.8.1' \
+            -o ../../android/app/libs/gopeed-1.8.1.aar \
+            -target=android/arm64 -androidapi 23 -javapkg=com.asterlink.nativecore ./bind/asterlink
+
+      - name: Prepare signing and build configuration
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ASTERLINK_APPLICATION_ID: com.asterlink.app
+          ASTERLINK_GITHUB_REPO: xingmihai/wenxi
+          UMENG_CHANNEL: github
+        run: python3 tool/prepare-ci-release.py --android
+
+      - name: Build release APK
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build apk --release --no-pub --target-platform android-arm64 \
+            --dart-define=ASTERLINK_CONTROL_ENABLED=false \
+            --dart-define=ASTERLINK_CONTROL_URL= \
+            --dart-define=ASTERLINK_GITHUB_REPO=xingmihai/wenxi \
+            --dart-define=ASTERLINK_ANNOUNCEMENTS_URL=
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: asterlink-android-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
