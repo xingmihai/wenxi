@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart' show CancelToken;
+
 import '../core/json.dart';
 import '../domain/models.dart';
 import '../domain/resource_search.dart';
